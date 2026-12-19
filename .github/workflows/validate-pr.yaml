@@ -1,0 +1,31 @@
+name: Validate Recipe PR
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify changed files and .docx OOXML structure
+        shell: python
+        run: |
+          import re, subprocess, zipfile
+
+          changed = subprocess.check_output(
+              ["git", "diff", "--name-only", f"origin/${{{{ github.base_ref }}}}...HEAD"],
+              text=True,
+          ).splitlines()
+          assert changed, "No changed files in PR"
+
+          pattern = re.compile(r"^recipes/docx/[a-z0-9-]+\.docx$")
+          for path in changed:
+              assert pattern.match(path), f"Disallowed path: {path}"
+              with zipfile.ZipFile(path, "r") as zf:
+                  names = set(zf.namelist())
+                  assert "[Content_Types].xml" in names and "word/document.xml" in names, (
+                      f"Invalid OOXML archive: {path}"
+                  )
