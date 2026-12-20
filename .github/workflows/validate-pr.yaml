@@ -16,8 +16,11 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: python
         run: |
-          import re, subprocess, zipfile
-
+          import os, re, subprocess, zipfile
+          
+          base_sha = os.environ["BASE_SHA"]
+          head_sha = os.environ["HEAD_SHA"]
+          
           changed = subprocess.check_output(
               ["git", "diff", "--name-only", f"{base_sha}..{head_sha}"],
               text=True,
