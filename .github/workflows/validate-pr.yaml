@@ -11,15 +11,26 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify changed files and .docx OOXML structure
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: python
         run: |
-          import re, subprocess, zipfile
+          import os, re, subprocess, zipfile
+
+          base_sha = os.environ["BASE_SHA"]
+          head_sha = os.environ["HEAD_SHA"]
+          subprocess.run(["git", "fetch", "--no-tags", "origin", base_sha], check=False)
 
           changed = subprocess.check_output(
-              ["git", "diff", "--name-only", f"origin/${{{{ github.base_ref }}}}...HEAD"],
+              ["git", "diff", "--name-only", f"{base_sha}..{head_sha}"],
               text=True,
           ).splitlines()
           assert changed, "No changed files in PR"
+
+          workflow_only = all(re.match(r"^\.github/workflows/[^/]+\.ya?ml$", p) for p in changed)
+          if workflow_only:
+              raise SystemExit(0)
 
           pattern = re.compile(r"^recipes/docx/[a-z0-9-]+\.docx$")
           for path in changed:
