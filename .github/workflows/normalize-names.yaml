@@ -1,0 +1,132 @@
+name: Normalize recipe filenames
+
+# Renames files in recipes/docx and recipes/pdf to snake_case on PRs targeting main.
+# Pushing the rename commit triggers `synchronize` so `Sync recipe PDFs` can run on
+# the normalized names.
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - "recipes/docx/**"
+      - "recipes/pdf/**"
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Target branch when running manually"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+
+# Share a concurrency group with sync-library.yaml so both bots serialize per PR branch.
+concurrency:
+  group: recipe-pr-${{ github.event.pull_request.head.ref || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  normalize:
+    # Skip fork PRs (GITHUB_TOKEN cannot push to a fork branch).
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch || github.event.pull_request.head.ref || github.ref_name }}
+          fetch-depth: 0
+
+      - name: Normalize DOCX and PDF filenames to snake_case
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BRANCH: ${{ github.event.pull_request.head.ref || github.ref_name }}
+          MANUAL_BRANCH: ${{ inputs.branch }}
+        run: |
+          set -euo pipefail
+
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$MANUAL_BRANCH" ]; then
+            BRANCH="$MANUAL_BRANCH"
+          fi
+
+          # Prevent synchronize -> normalize -> synchronize infinite loops.
+          last_msg="$(git log -1 --pretty=%s)"
+          last_author="$(git log -1 --pretty=%an)"
+          if [ "$EVENT_NAME" = "pull_request" ] && \
+             [ "$last_author" = "github-actions[bot]" ] && \
+             [ "$last_msg" = "Normalize recipe filenames to snake_case" ]; then
+            echo "Last commit is already a bot filename normalization; skipping."
+            exit 0
+          fi
+
+          python3 - <<'PY'
+          import os
+          import re
+          import subprocess
+          import sys
+          from pathlib import Path
+
+          def to_snake(stem: str) -> str:
+              s = stem.strip().lower()
+              s = re.sub(r"[^a-z0-9]+", "_", s)
+              s = re.sub(r"_+", "_", s).strip("_")
+              return s or "untitled_recipe"
+
+          folders = [
+              (Path("recipes/docx"), ".docx"),
+              (Path("recipes/pdf"), ".pdf"),
+          ]
+
+          for folder, ext in folders:
+              if not folder.exists():
+                  continue
+              for path in sorted(folder.iterdir()):
+                  if not path.is_file() or path.suffix.lower() != ext:
+                      continue
+                  if path.name.startswith("~$"):
+                      continue
+
+                  new_name = f"{to_snake(path.stem)}{ext}"
+                  if path.name == new_name:
+                      continue
+
+                  target = path.with_name(new_name)
+                  if target.exists():
+                      if os.path.samefile(path, target):
+                          tmp = path.with_name(f".__tmp_{new_name}")
+                          subprocess.run(["git", "mv", "--", str(path), str(tmp)], check=True)
+                          subprocess.run(["git", "mv", "--", str(tmp), str(target)], check=True)
+                          print(f"Renamed (case): {path} -> {target}")
+                      else:
+                          print(
+                              f"::error file={path}::Cannot rename to {target} (already exists)",
+                              file=sys.stderr,
+                          )
+                          sys.exit(1)
+                  else:
+                      subprocess.run(["git", "mv", "--", str(path), str(target)], check=True)
+                      print(f"Renamed: {path} -> {target}")
+          PY
+
+          if git diff --cached --quiet; then
+            echo "No filenames needed normalization."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Normalize recipe filenames to snake_case"
+
+          for attempt in 1 2 3; do
+            if git fetch -q origin "$BRANCH" && git rebase -q "origin/$BRANCH" && git push -q origin "HEAD:$BRANCH"; then
+              echo "Pushed normalized filenames to $BRANCH."
+              exit 0
+            fi
+            git rebase --abort >/dev/null 2>&1 || true
+            sleep $((attempt * 3))
+          done
+
+          echo "::error::Could not push normalized filenames to $BRANCH"
+          exit 1
