@@ -163,11 +163,15 @@ jobs:
             mkdir -p "$PDF_DIR"
             for path in "${existing[@]}"; do
               echo "Converting $path"
-              soffice -env:UserInstallation=file:///tmp/lo-profile \
-                --headless --convert-to pdf --outdir "$PDF_DIR" -- "$path" >/dev/null
+              set +e
+              lo_out="$(soffice -env:UserInstallation=file:///tmp/lo-profile \
+                --headless --convert-to pdf --outdir "$PDF_DIR" -- "$path" 2>&1)"
+              rc=$?
+              set -e
               out="$PDF_DIR/$(basename "$path" .docx).pdf"
-              if [ ! -s "$out" ]; then
-                echo "::error file=$path::LibreOffice did not produce $out"
+              if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
+                echo "::error file=$path::LibreOffice failed (rc=$rc) for $out"
+                [ -n "$lo_out" ] && echo "$lo_out"
                 exit 1
               fi
               git add -- "$out"
