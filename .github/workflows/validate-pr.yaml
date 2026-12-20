@@ -11,12 +11,15 @@ jobs:
         with:
           fetch-depth: 0
       - name: Verify changed files and .docx OOXML structure
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         shell: python
         run: |
           import re, subprocess, zipfile
 
           changed = subprocess.check_output(
-              ["git", "diff", "--name-only", f"origin/${{{{ github.base_ref }}}}...HEAD"],
+              ["git", "diff", "--name-only", f"{base_sha}..{head_sha}"],
               text=True,
           ).splitlines()
           assert changed, "No changed files in PR"
