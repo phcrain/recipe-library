@@ -14,7 +14,7 @@ on:
       - "recipes/pdf/**"
       - "recipes/overrides.yml"
       - ".github/workflows/build-catalog.yml"
-      - "scripts/build_catalog.py"
+      - "src/build_catalog.py"
   workflow_dispatch:
     inputs:
       force:
@@ -68,14 +68,14 @@ jobs:
             if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
               if ! git diff --name-only "$BEFORE_SHA" "$HEAD_SHA" -- \
                 recipes/docx recipes/pdf recipes/overrides.yml \
-                .github/workflows/build-catalog.yml scripts/build_catalog.py | grep -q .; then
+                .github/workflows/build-catalog.yml src/build_catalog.py | grep -q .; then
                 echo "No catalog-affecting changes in push range; skipping."
                 exit 0
               fi
             fi
           fi
 
-          python scripts/build_catalog.py \
+          python src/build_catalog.py \
             --docx-dir recipes/docx \
             --pdf-dir recipes/pdf \
             --overrides recipes/overrides.yml \
