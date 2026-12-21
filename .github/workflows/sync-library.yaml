@@ -67,11 +67,13 @@ jobs:
           # Prevent synchronize -> sync -> synchronize infinite loops.
           last_msg="$(git log -1 --pretty=%s)"
           last_author="$(git log -1 --pretty=%an)"
-          if [ "$EVENT_NAME" = "pull_request" ] && \
-             [ "$last_author" = "github-actions[bot]" ] && \
-             [ "$last_msg" = "Sync recipe PDFs with DOCX files" ]; then
-            echo "Last commit is already a bot PDF sync; skipping."
-            exit 0
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$last_author" = "github-actions[bot]" ]; then
+            case "$last_msg" in
+              "docs: sync recipe PDFs with DOCX files"|"chore: build catalog.json")
+                echo "Last commit is already a bot sync/catalog commit ($last_msg); skipping."
+                exit 0
+                ;;
+            esac
           fi
 
           DOCX_DIR=recipes/docx
@@ -185,7 +187,7 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -q -m "Sync recipe PDFs with DOCX files"
+          git commit -q -m "docs: sync recipe PDFs with DOCX files"
 
           for attempt in 1 2 3; do
             if git fetch -q origin "$BRANCH" && git rebase -q "origin/$BRANCH" && git push -q origin "HEAD:$BRANCH"; then
