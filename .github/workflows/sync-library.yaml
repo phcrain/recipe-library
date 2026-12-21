@@ -165,7 +165,7 @@ jobs:
               echo "Converting $path"
               set +e
               lo_out="$(soffice -env:UserInstallation=file:///tmp/lo-profile \
-                --headless --convert-to pdf --outdir "$PDF_DIR" -- "$path" 2>&1)"
+                --headless --convert-to pdf --outdir "$PDF_DIR" "$path" 2>&1)"
               rc=$?
               set -e
               out="$PDF_DIR/$(basename "$path" .docx).pdf"
